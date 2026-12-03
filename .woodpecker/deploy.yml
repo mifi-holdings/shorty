@@ -89,22 +89,38 @@ steps:
           - status: [failure]
 
     - name: Trigger Dockhand stack redeploy
-      image: curlimages/curl:latest
+      image: alpine:3.22
       environment:
-          WEBHOOK_URL:
+          DOCKHAND_WEBHOOK_URL:
               from_secret: dockhand_webhook_url
+          DOCKHAND_WEBHOOK_SECRET:
+              from_secret: dockhand_webhook_secret
       commands:
+          - apk add --no-cache curl openssl
+          - export PAYLOAD='{}'
+          - export SIGNATURE="sha256=$(printf %s "$PAYLOAD" | openssl dgst -sha256 -hmac "$DOCKHAND_WEBHOOK_SECRET" -hex | sed 's/^.* //')"
           - set -e
-          - echo "=== Triggering Portainer stack redeploy ==="
-          - |
-              resp=$(curl -s -w "\n%{http_code}" -X POST "$WEBHOOK_URL")
-              body=$(echo "$resp" | head -n -1)
-              code=$(echo "$resp" | tail -n 1)
-              if [ "$code" != "200" ] && [ "$code" != "204" ]; then
-                echo "Webhook failed (HTTP $code): $body"
-                exit 1
-              fi
-              echo "✓ Portainer redeploy triggered (HTTP $code)"
+          - echo "=== Triggering Dockhand deploy ==="
+          - >-
+              curl --fail --show-error --silent --request POST "$DOCKHAND_WEBHOOK_URL"
+              --header 'Content-Type: application/json' --header "X-Hub-Signature-256: $SIGNATURE"
+              --data "$PAYLOAD"
+      #   image: curlimages/curl:latest
+      #   environment:
+      #       WEBHOOK_URL:
+      #           from_secret: dockhand_webhook_url
+      #   commands:
+      #       - set -e
+      #       - echo "=== Triggering Portainer stack redeploy ==="
+      #       - |
+      #           resp=$(curl -s -w "\n%{http_code}" -X POST "$WEBHOOK_URL")
+      #           body=$(echo "$resp" | head -n -1)
+      #           code=$(echo "$resp" | tail -n 1)
+      #           if [ "$code" != "200" ] && [ "$code" != "204" ]; then
+      #             echo "Webhook failed (HTTP $code): $body"
+      #             exit 1
+      #           fi
+      #           echo "✓ Portainer redeploy triggered (HTTP $code)"
       depends_on:
           - Docker image build (qr-api + qr-web)
 
